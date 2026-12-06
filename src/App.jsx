@@ -1,8 +1,8 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import Navbar from './components/Navbar';
-import Login from './pages/login';
-import Libros from './pages/libros';
-import Prestamos from './pages/prestamos';
+import Login from './pages/Login';
+import Canchas from './pages/Canchas';
+import Reservas from './pages/Reservas';
 
 function Layout() {
   const { pathname } = useLocation();
@@ -11,11 +11,13 @@ function Layout() {
   return (
     <>
       {!ocultarNavbar && <Navbar />}
+
       <Routes>
+        <Route path="/" element={<Navigate to="/login" replace />} />
         <Route path="/login" element={<Login />} />
-        <Route path="/libros" element={<Libros />} />
-        <Route path="/prestamos" element={<Prestamos />} />
-        <Route path="*" element={<Navigate to="/login" />} />
+        <Route path="/canchas" element={<Canchas />} />
+        <Route path="/reservas" element={<Reservas />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     </>
   );
