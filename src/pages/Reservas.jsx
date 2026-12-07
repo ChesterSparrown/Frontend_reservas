@@ -27,7 +27,7 @@ export default function Reservas() {
   const [horaFin, setHoraFin] = useState('10:00');
 
   const [buscador, setBuscador] = useState('');
-  const [filtroEstado, setFiltroEstado] = useState('todas'); // todas | activa | cancelada
+  const [filtroEstado, setFiltroEstado] = useState('todas');
   const [error, setError] = useState('');
   const [exito, setExito] = useState('');
   const [cargando, setCargando] = useState(true);
@@ -43,13 +43,17 @@ export default function Reservas() {
         fetch(CANCHAS_URL),
       ]);
 
-      if (!resReservas.ok) throw new Error('Error al cargar reservas');
+      if (!resReservas.ok) {
+        throw new Error('Error al cargar reservas');
+      }
+
       const dataReservas = await resReservas.json();
       setReservas(Array.isArray(dataReservas) ? dataReservas : []);
 
       if (resCanchas.ok) {
         const dataCanchas = await resCanchas.json();
         const lista = Array.isArray(dataCanchas) ? dataCanchas : [];
+
         setCanchas(lista);
 
         if (lista.length > 0 && !canchaId) {
@@ -77,17 +81,22 @@ export default function Reservas() {
     setCanchaId(idElegido);
     setError('');
 
-    const encontrada = canchas.find((c) => String(c.id) === String(idElegido));
+    const encontrada = canchas.find(
+      (c) => String(c.id) === String(idElegido)
+    );
+
     if (encontrada) {
       setCanchaNombre(encontrada.nombre);
       setDeporte(encontrada.deporte || encontrada.tipo || '');
 
       const apertura = formatoHora(encontrada.hora_inicio);
       const cierre = formatoHora(encontrada.hora_fin);
+
       if (apertura !== '--:--' && cierre !== '--:--' && apertura < cierre) {
         if (horaInicio < apertura || horaInicio >= cierre) {
           setHoraInicio(apertura);
         }
+
         if (horaFin <= apertura || horaFin > cierre) {
           setHoraFin(cierre);
         }
@@ -100,7 +109,10 @@ export default function Reservas() {
     setError('');
     setExito('');
 
-    const nombreFinal = (canchaSeleccionada?.nombre || canchaNombre || '').trim();
+    const nombreFinal = (
+      canchaSeleccionada?.nombre || canchaNombre || ''
+    ).trim();
+
     const deporteFinal = (
       deporte ||
       canchaSeleccionada?.deporte ||
@@ -108,7 +120,14 @@ export default function Reservas() {
       ''
     ).trim();
 
-    if (!nombreFinal || !cliente.trim() || !deporteFinal || !fecha || !horaInicio || !horaFin) {
+    if (
+      !nombreFinal ||
+      !cliente.trim() ||
+      !deporteFinal ||
+      !fecha ||
+      !horaInicio ||
+      !horaFin
+    ) {
       setError('Completa todos los campos de la reserva.');
       return;
     }
@@ -121,6 +140,7 @@ export default function Reservas() {
     if (canchaSeleccionada) {
       const apertura = formatoHora(canchaSeleccionada.hora_inicio);
       const cierre = formatoHora(canchaSeleccionada.hora_fin);
+
       if (apertura !== '--:--' && cierre !== '--:--' && apertura < cierre) {
         if (horaInicio < apertura || horaFin > cierre) {
           setError(
@@ -133,10 +153,15 @@ export default function Reservas() {
 
     const hayCruce = reservas.some((r) => {
       const mismaFecha = String(r.fecha).slice(0, 10) === fecha;
+
       const mismaCancha =
-        (canchaId && r.cancha_id && String(r.cancha_id) === String(canchaId)) ||
+        (canchaId &&
+          r.cancha_id &&
+          String(r.cancha_id) === String(canchaId)) ||
         String(r.cancha || '').toLowerCase() === nombreFinal.toLowerCase();
-      const activa = String(r.estado || '').toLowerCase() !== 'cancelada';
+
+      const activa =
+        String(r.estado || '').toLowerCase() !== 'cancelada';
 
       return (
         mismaFecha &&
@@ -152,7 +177,9 @@ export default function Reservas() {
     });
 
     if (hayCruce) {
-      setError('Ya existe una reserva activa en ese horario para esta cancha y fecha.');
+      setError(
+        'Ya existe una reserva activa en ese horario para esta cancha y fecha.'
+      );
       return;
     }
 
@@ -175,8 +202,11 @@ export default function Reservas() {
       });
 
       const data = await res.json();
+
       if (!res.ok) {
-        setError(data.mensaje || data.message || 'No se pudo registrar la reserva.');
+        setError(
+          data.mensaje || data.message || 'No se pudo registrar la reserva.'
+        );
         return;
       }
 
@@ -190,27 +220,35 @@ export default function Reservas() {
     }
   };
 
+  // FUNCIÓN CORREGIDA PARA CANCELAR RESERVAS
   const cambiarEstado = async (id, nuevoEstado) => {
     setError('');
     setExito('');
 
     try {
-      const res = await fetch(`${RESERVAS_URL}/${id}`, {
+      const esCancelacion = nuevoEstado === 'Cancelada';
+
+      const url = esCancelacion
+        ? `${RESERVAS_URL}/${id}/cancelar`
+        : `${RESERVAS_URL}/${id}`;
+
+      const res = await fetch(url, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ estado: nuevoEstado }),
       });
 
       const data = await res.json();
+
       if (!res.ok) {
-        setError(data.mensaje || data.message || 'No se pudo actualizar el estado.');
+        setError(
+          data.mensaje || data.message || 'No se pudo actualizar el estado.'
+        );
         return;
       }
 
-      setReservas((prev) =>
-        prev.map((r) => (r.id === id ? { ...r, estado: data.estado || nuevoEstado } : r))
-      );
       setExito(`Reserva marcada como ${nuevoEstado}.`);
+      await cargarDatos();
     } catch (err) {
       setError('Error al actualizar el estado de la reserva.');
     }
@@ -218,12 +256,14 @@ export default function Reservas() {
 
   const reservasFiltradas = reservas.filter((r) => {
     const texto = buscador.toLowerCase().trim();
+
     const coincideTexto =
       String(r.cliente || '').toLowerCase().includes(texto) ||
       String(r.cancha || '').toLowerCase().includes(texto) ||
       String(r.deporte || '').toLowerCase().includes(texto);
 
     const estadoActual = String(r.estado || 'Activa').toLowerCase();
+
     const coincideEstado =
       filtroEstado === 'todas' || estadoActual === filtroEstado;
 
@@ -233,6 +273,7 @@ export default function Reservas() {
   const totalActivas = reservas.filter(
     (r) => String(r.estado || 'Activa').toLowerCase() === 'activa'
   ).length;
+
   const totalCanceladas = reservas.length - totalActivas;
 
   return (
@@ -243,9 +284,11 @@ export default function Reservas() {
           <p className="text-green-200 text-sm font-semibold mb-2">
             DISTRITO SPORT · GESTIÓN DE TURNOS
           </p>
+
           <h1 className="text-3xl md:text-4xl font-black tracking-tight">
             Reservas de <span className="text-amber-400">Canchas</span>
           </h1>
+
           <p className="text-green-100 mt-2 text-sm md:text-base">
             Agenda turnos respetando el horario de cada cancha y evitando cruces.
           </p>
@@ -257,15 +300,23 @@ export default function Reservas() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
             <p className="text-sm text-slate-500">Total de reservas</p>
-            <p className="text-2xl font-black text-slate-800 mt-1">{reservas.length}</p>
+            <p className="text-2xl font-black text-slate-800 mt-1">
+              {reservas.length}
+            </p>
           </div>
+
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
             <p className="text-sm text-slate-500">Activas</p>
-            <p className="text-2xl font-black text-emerald-600 mt-1">{totalActivas}</p>
+            <p className="text-2xl font-black text-emerald-600 mt-1">
+              {totalActivas}
+            </p>
           </div>
+
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
             <p className="text-sm text-slate-500">Canceladas</p>
-            <p className="text-2xl font-black text-rose-600 mt-1">{totalCanceladas}</p>
+            <p className="text-2xl font-black text-rose-600 mt-1">
+              {totalCanceladas}
+            </p>
           </div>
         </div>
 
@@ -294,6 +345,7 @@ export default function Reservas() {
               <label className="block text-sm font-semibold text-slate-700 mb-1.5">
                 Cancha
               </label>
+
               {canchas.length > 0 ? (
                 <select
                   value={canchaId}
@@ -322,6 +374,7 @@ export default function Reservas() {
               <label className="block text-sm font-semibold text-slate-700 mb-1.5">
                 Cliente o responsable
               </label>
+
               <input
                 type="text"
                 placeholder="Ej. Carlos Mamani"
@@ -336,6 +389,7 @@ export default function Reservas() {
               <label className="block text-sm font-semibold text-slate-700 mb-1.5">
                 Deporte
               </label>
+
               <input
                 type="text"
                 placeholder="Ej. Fútbol"
@@ -350,6 +404,7 @@ export default function Reservas() {
               <label className="block text-sm font-semibold text-slate-700 mb-1.5">
                 Fecha
               </label>
+
               <input
                 type="date"
                 value={fecha}
@@ -363,6 +418,7 @@ export default function Reservas() {
               <label className="block text-sm font-semibold text-slate-700 mb-1.5">
                 Hora de inicio
               </label>
+
               <input
                 type="time"
                 value={horaInicio}
@@ -376,6 +432,7 @@ export default function Reservas() {
               <label className="block text-sm font-semibold text-slate-700 mb-1.5">
                 Hora de fin
               </label>
+
               <input
                 type="time"
                 value={horaFin}
@@ -416,7 +473,10 @@ export default function Reservas() {
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-              <h2 className="text-xl font-bold text-slate-900">Reservas registradas</h2>
+              <h2 className="text-xl font-bold text-slate-900">
+                Reservas registradas
+              </h2>
+
               <p className="text-sm text-slate-500">
                 {reservasFiltradas.length}{' '}
                 {reservasFiltradas.length === 1 ? 'reserva' : 'reservas'} mostradas
@@ -426,6 +486,7 @@ export default function Reservas() {
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+
                 <input
                   type="text"
                   placeholder="Buscar cliente, cancha o deporte..."
@@ -462,13 +523,17 @@ export default function Reservas() {
                 title="Actualizar reservas"
                 className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition cursor-pointer"
               >
-                <RefreshCw className={`w-4 h-4 ${cargando ? 'animate-spin' : ''}`} />
+                <RefreshCw
+                  className={`w-4 h-4 ${cargando ? 'animate-spin' : ''}`}
+                />
               </button>
             </div>
           </div>
 
           {cargando ? (
-            <div className="text-center py-12 text-slate-500">Cargando reservas...</div>
+            <div className="text-center py-12 text-slate-500">
+              Cargando reservas...
+            </div>
           ) : reservasFiltradas.length === 0 ? (
             <div className="text-center py-12 text-slate-400 border border-dashed border-slate-200 rounded-xl">
               No hay reservas que coincidan con el filtro.
@@ -476,7 +541,8 @@ export default function Reservas() {
           ) : (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {reservasFiltradas.map((r) => {
-                const cancelada = String(r.estado || '').toLowerCase() === 'cancelada';
+                const cancelada =
+                  String(r.estado || '').toLowerCase() === 'cancelada';
 
                 return (
                   <article
@@ -488,6 +554,7 @@ export default function Reservas() {
                         <span className="text-xs font-semibold text-slate-400">
                           #{r.id}
                         </span>
+
                         <span
                           className={`text-xs font-semibold px-2.5 py-1 rounded-full ${
                             cancelada
@@ -499,7 +566,9 @@ export default function Reservas() {
                         </span>
                       </div>
 
-                      <h3 className="text-lg font-bold text-slate-900">{r.cancha}</h3>
+                      <h3 className="text-lg font-bold text-slate-900">
+                        {r.cancha}
+                      </h3>
 
                       <p className="text-sm text-slate-600 flex items-center gap-2">
                         <User className="w-4 h-4 text-purple-600 shrink-0" />
