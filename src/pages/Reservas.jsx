@@ -1,364 +1,556 @@
-import {
-  Clock,
-  CheckCircle2,
-  AlertTriangle,
-  Info,
-  XCircle,
-  Trophy,
-  Activity,
-  CalendarDays,
-  MapPin,
-  Users,
-  ShieldCheck
-} from 'lucide-react';
+import {Calendar,Clock,Plus,Search,CheckCircle2,XCircle,AlertCircle,Trophy,User,RefreshCw,} from 'lucide-react';
+import { useEffect, useState } from 'react';
 
-import { useState } from 'react';
+const BASE_URL = 'http://localhost:3000';
+const RESERVAS_URL = `${BASE_URL}/api/reservas`;
+const CANCHAS_URL = `${BASE_URL}/api/canchas`;
 
-// Datos de ejemplo de reservas
-const RESERVAS_DEMO = [
-  {
-    id: 1,
-    cancha: 'Cancha Futsal A',
-    cliente: 'maria.perez@upea.bo',
-    deporte: 'Futsal',
-    fecha: '05/12/2026',
-    horaInicio: '14:00',
-    horaFin: '15:00',
-    estado: 'Activa'
-  },
-  {
-    id: 2,
-    cancha: 'Cancha de Fútbol B',
-    cliente: 'carlos.quispe@upea.bo',
-    deporte: 'Fútbol',
-    fecha: '05/12/2026',
-    horaInicio: '16:00',
-    horaFin: '17:00',
-    estado: 'Pendiente'
-  }
-];
+const formatoHora = (h) => (h ? String(h).slice(0, 5) : '--:--');
+
+const fechaHoy = () => new Date().toISOString().split('T')[0];
+
+const hayCruceHorario = (inicioA, finA, inicioB, finB) => {
+  if (!inicioA || !finA || !inicioB || !finB) return false;
+  return inicioA < finB && finA > inicioB;
+};
 
 export default function Reservas() {
-  const [reservas, setReservas] = useState(RESERVAS_DEMO);
+  const [reservas, setReservas] = useState([]);
+  const [canchas, setCanchas] = useState([]);
 
-  // Cancelar una reserva
-  const cancelarReserva = (id) => {
-    const confirmar = window.confirm(
-      '¿Estás seguro de cancelar esta reserva?'
-    );
+  const [canchaId, setCanchaId] = useState('');
+  const [canchaNombre, setCanchaNombre] = useState('');
+  const [cliente, setCliente] = useState('');
+  const [deporte, setDeporte] = useState('');
+  const [fecha, setFecha] = useState(fechaHoy());
+  const [horaInicio, setHoraInicio] = useState('09:00');
+  const [horaFin, setHoraFin] = useState('10:00');
 
-    if (!confirmar) return;
+  const [buscador, setBuscador] = useState('');
+  const [filtroEstado, setFiltroEstado] = useState('todas'); // todas | activa | cancelada
+  const [error, setError] = useState('');
+  const [exito, setExito] = useState('');
+  const [cargando, setCargando] = useState(true);
+  const [guardando, setGuardando] = useState(false);
 
-    setReservas((reservasActuales) =>
-      reservasActuales.map((reserva) =>
-        reserva.id === id
-          ? { ...reserva, estado: 'Cancelada' }
-          : reserva
-      )
-    );
+  const cargarDatos = async () => {
+    try {
+      setCargando(true);
+      setError('');
+
+      const [resReservas, resCanchas] = await Promise.all([
+        fetch(RESERVAS_URL),
+        fetch(CANCHAS_URL),
+      ]);
+
+      if (!resReservas.ok) throw new Error('Error al cargar reservas');
+      const dataReservas = await resReservas.json();
+      setReservas(Array.isArray(dataReservas) ? dataReservas : []);
+
+      if (resCanchas.ok) {
+        const dataCanchas = await resCanchas.json();
+        const lista = Array.isArray(dataCanchas) ? dataCanchas : [];
+        setCanchas(lista);
+
+        if (lista.length > 0 && !canchaId) {
+          setCanchaId(String(lista[0].id));
+          setCanchaNombre(lista[0].nombre);
+          setDeporte(lista[0].deporte || lista[0].tipo || '');
+        }
+      }
+    } catch (err) {
+      setError('No se pudo conectar con el servidor de reservas.');
+    } finally {
+      setCargando(false);
+    }
   };
 
-  // Estadísticas
-  const totalReservasActivas = reservas.filter(
-    (reserva) => reserva.estado === 'Activa'
-  ).length;
+  useEffect(() => {
+    cargarDatos();
+  }, []);
 
-  const totalReservasPendientes = reservas.filter(
-    (reserva) => reserva.estado === 'Pendiente'
-  ).length;
+  const canchaSeleccionada = canchas.find(
+    (c) => String(c.id) === String(canchaId)
+  );
 
-  const totalReservasCanceladas = reservas.filter(
-    (reserva) => reserva.estado === 'Cancelada'
+  const handleSeleccionCancha = (idElegido) => {
+    setCanchaId(idElegido);
+    setError('');
+
+    const encontrada = canchas.find((c) => String(c.id) === String(idElegido));
+    if (encontrada) {
+      setCanchaNombre(encontrada.nombre);
+      setDeporte(encontrada.deporte || encontrada.tipo || '');
+
+      const apertura = formatoHora(encontrada.hora_inicio);
+      const cierre = formatoHora(encontrada.hora_fin);
+      if (apertura !== '--:--' && cierre !== '--:--' && apertura < cierre) {
+        if (horaInicio < apertura || horaInicio >= cierre) {
+          setHoraInicio(apertura);
+        }
+        if (horaFin <= apertura || horaFin > cierre) {
+          setHoraFin(cierre);
+        }
+      }
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setExito('');
+
+    const nombreFinal = (canchaSeleccionada?.nombre || canchaNombre || '').trim();
+    const deporteFinal = (
+      deporte ||
+      canchaSeleccionada?.deporte ||
+      canchaSeleccionada?.tipo ||
+      ''
+    ).trim();
+
+    if (!nombreFinal || !cliente.trim() || !deporteFinal || !fecha || !horaInicio || !horaFin) {
+      setError('Completa todos los campos de la reserva.');
+      return;
+    }
+
+    if (horaFin <= horaInicio) {
+      setError('La hora de fin debe ser posterior a la hora de inicio.');
+      return;
+    }
+
+    if (canchaSeleccionada) {
+      const apertura = formatoHora(canchaSeleccionada.hora_inicio);
+      const cierre = formatoHora(canchaSeleccionada.hora_fin);
+      if (apertura !== '--:--' && cierre !== '--:--' && apertura < cierre) {
+        if (horaInicio < apertura || horaFin > cierre) {
+          setError(
+            `La cancha "${canchaSeleccionada.nombre}" opera de ${apertura} a ${cierre}.`
+          );
+          return;
+        }
+      }
+    }
+
+    const hayCruce = reservas.some((r) => {
+      const mismaFecha = String(r.fecha).slice(0, 10) === fecha;
+      const mismaCancha =
+        (canchaId && r.cancha_id && String(r.cancha_id) === String(canchaId)) ||
+        String(r.cancha || '').toLowerCase() === nombreFinal.toLowerCase();
+      const activa = String(r.estado || '').toLowerCase() !== 'cancelada';
+
+      return (
+        mismaFecha &&
+        mismaCancha &&
+        activa &&
+        hayCruceHorario(
+          horaInicio,
+          horaFin,
+          formatoHora(r.hora_inicio),
+          formatoHora(r.hora_fin)
+        )
+      );
+    });
+
+    if (hayCruce) {
+      setError('Ya existe una reserva activa en ese horario para esta cancha y fecha.');
+      return;
+    }
+
+    try {
+      setGuardando(true);
+
+      const res = await fetch(RESERVAS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cancha_id: canchaId ? Number(canchaId) : null,
+          cancha: nombreFinal,
+          cliente: cliente.trim(),
+          deporte: deporteFinal,
+          fecha,
+          hora_inicio: horaInicio,
+          hora_fin: horaFin,
+          estado: 'Activa',
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.mensaje || data.message || 'No se pudo registrar la reserva.');
+        return;
+      }
+
+      setCliente('');
+      setExito('Reserva registrada correctamente.');
+      await cargarDatos();
+    } catch (err) {
+      setError('Error de conexión al guardar la reserva.');
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const cambiarEstado = async (id, nuevoEstado) => {
+    setError('');
+    setExito('');
+
+    try {
+      const res = await fetch(`${RESERVAS_URL}/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ estado: nuevoEstado }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.mensaje || data.message || 'No se pudo actualizar el estado.');
+        return;
+      }
+
+      setReservas((prev) =>
+        prev.map((r) => (r.id === id ? { ...r, estado: data.estado || nuevoEstado } : r))
+      );
+      setExito(`Reserva marcada como ${nuevoEstado}.`);
+    } catch (err) {
+      setError('Error al actualizar el estado de la reserva.');
+    }
+  };
+
+  const reservasFiltradas = reservas.filter((r) => {
+    const texto = buscador.toLowerCase().trim();
+    const coincideTexto =
+      String(r.cliente || '').toLowerCase().includes(texto) ||
+      String(r.cancha || '').toLowerCase().includes(texto) ||
+      String(r.deporte || '').toLowerCase().includes(texto);
+
+    const estadoActual = String(r.estado || 'Activa').toLowerCase();
+    const coincideEstado =
+      filtroEstado === 'todas' || estadoActual === filtroEstado;
+
+    return coincideTexto && coincideEstado;
+  });
+
+  const totalActivas = reservas.filter(
+    (r) => String(r.estado || 'Activa').toLowerCase() === 'activa'
   ).length;
+  const totalCanceladas = reservas.length - totalActivas;
 
   return (
     <div className="min-h-screen bg-slate-50 pb-12">
-
-      {/* Encabezado deportivo */}
+      {/* Encabezado */}
       <div className="bg-gradient-to-r from-green-950 via-green-900 to-emerald-800 text-white">
-
         <div className="max-w-6xl mx-auto px-4 py-10">
-
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-
-            <div>
-              <div className="flex items-center gap-2 text-green-200 text-sm font-semibold mb-3">
-                <Activity className="w-4 h-4" />
-                GESTIÓN DEPORTIVA
-              </div>
-
-              <h1 className="text-3xl md:text-4xl font-black tracking-tight">
-                Control de <span className="text-amber-400">Reservas</span>
-              </h1>
-
-              <p className="text-green-100 mt-2 text-sm md:text-base">
-                Organiza los horarios y administra las reservas deportivas.
-              </p>
-            </div>
-
-            <div className="hidden sm:flex items-center justify-center bg-white/10 border border-white/20 rounded-2xl p-5">
-              <CalendarDays className="w-12 h-12 text-amber-400" />
-            </div>
-
-          </div>
-
-          <div className="flex items-center gap-2 mt-8 text-sm text-green-200">
-            <MapPin className="w-4 h-4" />
-            <span>Panel de control de reservas</span>
-          </div>
-
+          <p className="text-green-200 text-sm font-semibold mb-2">
+            DISTRITO SPORT · GESTIÓN DE TURNOS
+          </p>
+          <h1 className="text-3xl md:text-4xl font-black tracking-tight">
+            Reservas de <span className="text-amber-400">Canchas</span>
+          </h1>
+          <p className="text-green-100 mt-2 text-sm md:text-base">
+            Agenda turnos respetando el horario de cada cancha y evitando cruces.
+          </p>
         </div>
       </div>
 
-      <div className="max-w-6xl mx-auto px-4 -mt-5 space-y-7">
-
-        {/* Estadísticas */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
-            <div className="p-3 bg-green-100 text-green-700 rounded-xl">
-              <CheckCircle2 className="w-6 h-6" />
-            </div>
-
-            <div>
-              <p className="text-sm text-slate-500">
-                Reservas activas
-              </p>
-              <p className="text-2xl font-black text-slate-800">
-                {totalReservasActivas}
-              </p>
-            </div>
+      <div className="max-w-6xl mx-auto px-4 -mt-5 space-y-6">
+        {/* Resumen */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+            <p className="text-sm text-slate-500">Total de reservas</p>
+            <p className="text-2xl font-black text-slate-800 mt-1">{reservas.length}</p>
           </div>
-
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
-            <div className="p-3 bg-amber-100 text-amber-600 rounded-xl">
-              <Clock className="w-6 h-6" />
-            </div>
-
-            <div>
-              <p className="text-sm text-slate-500">
-                Reservas pendientes
-              </p>
-              <p className="text-2xl font-black text-slate-800">
-                {totalReservasPendientes}
-              </p>
-            </div>
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+            <p className="text-sm text-slate-500">Activas</p>
+            <p className="text-2xl font-black text-emerald-600 mt-1">{totalActivas}</p>
           </div>
-
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
-            <div className="p-3 bg-rose-100 text-rose-600 rounded-xl">
-              <XCircle className="w-6 h-6" />
-            </div>
-
-            <div>
-              <p className="text-sm text-slate-500">
-                Reservas canceladas
-              </p>
-              <p className="text-2xl font-black text-slate-800">
-                {totalReservasCanceladas}
-              </p>
-            </div>
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+            <p className="text-sm text-slate-500">Canceladas</p>
+            <p className="text-2xl font-black text-rose-600 mt-1">{totalCanceladas}</p>
           </div>
-
         </div>
 
-        {/* Información de reservas */}
-        <div className="bg-green-50 border border-green-200 rounded-2xl p-5 flex items-start gap-4">
+        {/* Formulario nueva reserva */}
+        <div className="bg-white rounded-2xl border border-purple-100 shadow-sm overflow-hidden">
+          <div className="bg-purple-50 px-6 py-4 border-b border-purple-100 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-bold text-purple-950 flex items-center gap-2">
+              <Plus className="w-5 h-5 text-purple-700" />
+              Nueva reserva
+            </h2>
 
-          <div className="p-2 bg-green-100 rounded-xl">
-            <ShieldCheck className="w-6 h-6 text-green-700" />
+            {canchaSeleccionada && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-white text-purple-800 border border-purple-200 px-3 py-1 rounded-full">
+                <Clock className="w-3.5 h-3.5" />
+                Horario de cancha: {formatoHora(canchaSeleccionada.hora_inicio)} -{' '}
+                {formatoHora(canchaSeleccionada.hora_fin)}
+              </span>
+            )}
           </div>
 
-          <div className="text-sm text-green-950">
-            <p className="font-bold mb-1">
-              Reglas de las reservas deportivas
-            </p>
-
-            <p className="text-green-800 leading-relaxed">
-              Los clientes pueden reservar canchas deportivas
-              seleccionando el deporte, la fecha y el horario disponible.
-              Una cancha no debe tener dos reservas en el mismo horario.
-            </p>
-          </div>
-
-        </div>
-
-        {/* Tabla de reservas */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-
-          <div className="bg-green-50 px-6 py-5 border-b border-green-100">
-
-            <div className="flex items-center gap-3">
-
-              <div className="p-2 bg-amber-100 rounded-xl">
-                <Trophy className="w-5 h-5 text-amber-600" />
-              </div>
-
-              <div>
-                <h2 className="text-lg font-bold text-green-950">
-                  Reservas deportivas
-                </h2>
-
-                <p className="text-sm text-green-700 mt-1">
-                  Consulta el estado de las reservas registradas.
-                </p>
-              </div>
-
+          <form
+            onSubmit={handleSubmit}
+            className="p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+          >
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+                Cancha
+              </label>
+              {canchas.length > 0 ? (
+                <select
+                  value={canchaId}
+                  onChange={(e) => handleSeleccionCancha(e.target.value)}
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-purple-300"
+                >
+                  {canchas.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.nombre} ({formatoHora(c.hora_inicio)} - {formatoHora(c.hora_fin)})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  placeholder="Ej. Cancha Central"
+                  value={canchaNombre}
+                  onChange={(e) => setCanchaNombre(e.target.value)}
+                  required
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-purple-300"
+                />
+              )}
             </div>
 
-          </div>
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+                Cliente o responsable
+              </label>
+              <input
+                type="text"
+                placeholder="Ej. Carlos Mamani"
+                value={cliente}
+                onChange={(e) => setCliente(e.target.value)}
+                required
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-purple-300"
+              />
+            </div>
 
-          <div className="overflow-x-auto">
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+                Deporte
+              </label>
+              <input
+                type="text"
+                placeholder="Ej. Fútbol"
+                value={deporte}
+                onChange={(e) => setDeporte(e.target.value)}
+                required
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-purple-300"
+              />
+            </div>
 
-            <table className="w-full text-left border-collapse">
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+                Fecha
+              </label>
+              <input
+                type="date"
+                value={fecha}
+                onChange={(e) => setFecha(e.target.value)}
+                required
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-purple-300"
+              />
+            </div>
 
-              <thead>
-                <tr className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+                Hora de inicio
+              </label>
+              <input
+                type="time"
+                value={horaInicio}
+                onChange={(e) => setHoraInicio(e.target.value)}
+                required
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-purple-300"
+              />
+            </div>
 
-                  <th className="py-4 px-6 font-semibold">Cancha</th>
-                  <th className="py-4 px-6 font-semibold">Deporte</th>
-                  <th className="py-4 px-6 font-semibold">Cliente</th>
-                  <th className="py-4 px-6 font-semibold">Fecha</th>
-                  <th className="py-4 px-6 font-semibold">Horario</th>
-                  <th className="py-4 px-6 font-semibold">Estado</th>
-                  <th className="py-4 px-6 font-semibold text-right">Acción</th>
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+                Hora de fin
+              </label>
+              <input
+                type="time"
+                value={horaFin}
+                onChange={(e) => setHoraFin(e.target.value)}
+                required
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-purple-300"
+              />
+            </div>
 
-                </tr>
-              </thead>
+            <div className="sm:col-span-2 lg:col-span-3 flex justify-end pt-2">
+              <button
+                type="submit"
+                disabled={guardando}
+                className="bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white font-bold px-8 py-3 rounded-xl inline-flex items-center gap-2 transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                {guardando ? 'Guardando...' : 'Registrar reserva'}
+              </button>
+            </div>
+          </form>
 
-              <tbody className="divide-y divide-slate-100 text-sm">
+          {error && (
+            <div className="mx-6 mb-6 p-4 bg-rose-50 border border-rose-200 rounded-xl text-sm text-rose-700 flex items-center gap-2">
+              <AlertCircle className="w-5 h-5 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
 
-                {reservas.map((reserva) => (
+          {exito && (
+            <div className="mx-6 mb-6 p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-sm text-emerald-700 flex items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 shrink-0" />
+              <span>{exito}</span>
+            </div>
+          )}
+        </div>
 
-                  <tr
-                    key={reserva.id}
-                    className="hover:bg-green-50/60 transition"
+        {/* Listado de reservas */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-slate-900">Reservas registradas</h2>
+              <p className="text-sm text-slate-500">
+                {reservasFiltradas.length}{' '}
+                {reservasFiltradas.length === 1 ? 'reserva' : 'reservas'} mostradas
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                <input
+                  type="text"
+                  placeholder="Buscar cliente, cancha o deporte..."
+                  value={buscador}
+                  onChange={(e) => setBuscador(e.target.value)}
+                  className="pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-green-300"
+                />
+              </div>
+
+              <div className="inline-flex bg-slate-100 rounded-xl p-1">
+                {[
+                  { id: 'todas', label: 'Todas' },
+                  { id: 'activa', label: 'Activas' },
+                  { id: 'cancelada', label: 'Canceladas' },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setFiltroEstado(tab.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      filtroEstado === tab.id
+                        ? 'bg-green-700 text-white'
+                        : 'text-slate-600 hover:bg-white'
+                    }`}
                   >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
 
-                    <td className="py-4 px-6">
-                      <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={cargarDatos}
+                title="Actualizar reservas"
+                className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition cursor-pointer"
+              >
+                <RefreshCw className={`w-4 h-4 ${cargando ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
+          </div>
 
-                        <div className="p-2 bg-green-100 text-green-700 rounded-lg">
-                          <Trophy className="w-4 h-4" />
-                        </div>
+          {cargando ? (
+            <div className="text-center py-12 text-slate-500">Cargando reservas...</div>
+          ) : reservasFiltradas.length === 0 ? (
+            <div className="text-center py-12 text-slate-400 border border-dashed border-slate-200 rounded-xl">
+              No hay reservas que coincidan con el filtro.
+            </div>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {reservasFiltradas.map((r) => {
+                const cancelada = String(r.estado || '').toLowerCase() === 'cancelada';
 
-                        <span className="font-semibold text-slate-800">
-                          {reserva.cancha}
+                return (
+                  <article
+                    key={r.id}
+                    className="border border-slate-200 rounded-2xl p-5 flex flex-col justify-between gap-4 hover:shadow-md transition"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-slate-400">
+                          #{r.id}
                         </span>
-
+                        <span
+                          className={`text-xs font-semibold px-2.5 py-1 rounded-full ${
+                            cancelada
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-emerald-100 text-emerald-700'
+                          }`}
+                        >
+                          {cancelada ? 'Cancelada' : 'Activa'}
+                        </span>
                       </div>
-                    </td>
 
-                    <td className="py-4 px-6">
-                      <span className="inline-flex items-center px-3 py-1 rounded-full bg-purple-100 text-purple-800 text-xs font-semibold">
-                        {reserva.deporte}
-                      </span>
-                    </td>
+                      <h3 className="text-lg font-bold text-slate-900">{r.cancha}</h3>
 
-                    <td className="py-4 px-6 text-slate-600">
-                      <div className="flex items-center gap-2">
-                        <Users className="w-4 h-4 text-slate-400" />
-                        {reserva.cliente}
-                      </div>
-                    </td>
+                      <p className="text-sm text-slate-600 flex items-center gap-2">
+                        <User className="w-4 h-4 text-purple-600 shrink-0" />
+                        <span className="truncate">{r.cliente}</span>
+                      </p>
 
-                    <td className="py-4 px-6 text-slate-600">
-                      {reserva.fecha}
-                    </td>
+                      <p className="text-sm text-slate-600 flex items-center gap-2">
+                        <Trophy className="w-4 h-4 text-amber-500 shrink-0" />
+                        <span>{r.deporte}</span>
+                      </p>
 
-                    <td className="py-4 px-6 text-slate-600 whitespace-nowrap">
-                      <div className="flex items-center gap-2">
-                        <Clock className="w-4 h-4 text-green-600" />
-                        {reserva.horaInicio} - {reserva.horaFin}
-                      </div>
-                    </td>
+                      <p className="text-sm text-slate-600 flex items-center gap-2">
+                        <Calendar className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>{String(r.fecha).slice(0, 10)}</span>
+                      </p>
 
-                    <td className="py-4 px-6">
-
-                      {reserva.estado === 'Activa' ? (
-
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-800">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          Activa
+                      <p className="text-sm font-semibold text-slate-800 flex items-center gap-2">
+                        <Clock className="w-4 h-4 text-slate-500 shrink-0" />
+                        <span>
+                          {formatoHora(r.hora_inicio)} - {formatoHora(r.hora_fin)}
                         </span>
+                      </p>
+                    </div>
 
-                      ) : reserva.estado === 'Pendiente' ? (
-
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-700">
-                          <AlertTriangle className="w-3.5 h-3.5" />
-                          Pendiente
-                        </span>
-
-                      ) : (
-
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-700">
-                          <XCircle className="w-3.5 h-3.5" />
-                          Cancelada
-                        </span>
-
-                      )}
-
-                    </td>
-
-                    <td className="py-4 px-6 text-right">
-
-                      {reserva.estado !== 'Cancelada' && (
-
+                    <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
+                      {cancelada ? (
                         <button
                           type="button"
-                          onClick={() => cancelarReserva(reserva.id)}
-                          className="inline-flex items-center gap-1.5 bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-bold px-3 py-2 rounded-lg transition cursor-pointer"
+                          onClick={() => cambiarEstado(r.id, 'Activa')}
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition cursor-pointer"
                         >
-                          <XCircle className="w-4 h-4" />
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Reactivar
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => cambiarEstado(r.id, 'Cancelada')}
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 transition cursor-pointer"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
                           Cancelar
                         </button>
-
                       )}
-
-                    </td>
-
-                  </tr>
-
-                ))}
-
-                {reservas.length === 0 && (
-
-                  <tr>
-                    <td colSpan="7" className="py-12 text-center">
-
-                      <div className="flex flex-col items-center gap-3">
-
-                        <div className="p-4 bg-green-50 rounded-full">
-                          <CalendarDays className="w-8 h-8 text-green-700" />
-                        </div>
-
-                        <p className="font-semibold text-slate-700">
-                          No hay reservas registradas
-                        </p>
-
-                        <p className="text-sm text-slate-400">
-                          Las nuevas reservas aparecerán en esta sección.
-                        </p>
-
-                      </div>
-
-                    </td>
-                  </tr>
-
-                )}
-
-              </tbody>
-
-            </table>
-
-          </div>
-
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
-
-        <div className="text-center text-xs text-slate-400 pt-2">
-          Distrito Sport · Administración de reservas deportivas
-        </div>
-
       </div>
     </div>
   );

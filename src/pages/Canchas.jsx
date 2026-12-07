@@ -1,31 +1,14 @@
-import {
-  Plus,
-  Pencil,
-  Trash2,
-  Search,
-  CheckCircle2,
-  AlertCircle,
-  Layers,
-  Hash,
-  ImagePlus,
-  X,
-  Activity,
-  Trophy,
-  MapPin,
-  RefreshCw,
-} from 'lucide-react';
+import {Plus,Pencil,Trash2,Search,CheckCircle2,AlertCircle,Clock,Hash,ImagePlus,X,Activity,Trophy,MapPin,RefreshCw,} from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 const BASE_URL = 'http://localhost:3000';
 const API_URL = `${BASE_URL}/api/canchas`;
 
-// Si el backend guarda una ruta como /uploads/abc.jpg, le agregamos el servidor delante
 const urlImagen = (url) => {
   if (!url) return null;
   return url.startsWith('http') ? url : `${BASE_URL}${url}`;
 };
 
-// Colores de portada cuando la cancha no tiene imagen
 const portadas = [
   'from-green-600 to-emerald-700',
   'from-emerald-500 to-teal-600',
@@ -34,26 +17,46 @@ const portadas = [
   'from-green-700 to-green-900',
 ];
 
+const formatearHora = (hora) => (hora ? String(hora).slice(0, 5) : '--:--');
+
+const obtenerHoraActual = () => {
+  const ahora = new Date();
+  return `${String(ahora.getHours()).padStart(2, '0')}:${String(
+    ahora.getMinutes()
+  ).padStart(2, '0')}`;
+};
+
+const estaEnHorario = (cancha) => {
+  const inicio = formatearHora(cancha.hora_inicio);
+  const fin = formatearHora(cancha.hora_fin);
+  if (inicio === '--:--' || fin === '--:--') return true;
+
+  const actual = obtenerHoraActual();
+  if (inicio < fin) {
+    return actual >= inicio && actual < fin;
+  }
+  return actual >= inicio || actual < fin;
+};
+
 export default function Canchas() {
-  // ---------- estados ----------
   const [canchas, setCanchas] = useState([]);
 
   const [nombre, setNombre] = useState('');
   const [deporte, setDeporte] = useState('');
-  const [disponibilidad, setDisponibilidad] = useState('');
+  const [horaInicio, setHoraInicio] = useState('08:00');
+  const [horaFin, setHoraFin] = useState('20:00');
 
-  const [imagen, setImagen] = useState(null);   // archivo elegido
-  const [preview, setPreview] = useState('');   // vista previa
+  const [imagen, setImagen] = useState(null);
+  const [preview, setPreview] = useState('');
 
   const [editandoId, setEditandoId] = useState(null);
   const [error, setError] = useState('');
-  
   const [cargando, setCargando] = useState(true);
 
   const [buscador, setBuscador] = useState('');
-  const [filtro, setFiltro] = useState('todos'); // todos | disponibles | no_disponibles
+  const [filtro, setFiltro] = useState('todos');
+  const [, setTick] = useState(0);
 
-  // ---------- cargar datos ----------
   const cargarCanchas = async () => {
     try {
       setCargando(true);
@@ -63,7 +66,6 @@ export default function Canchas() {
       if (!res.ok) throw new Error('Error al obtener las canchas');
 
       const data = await res.json();
-      // Si el servidor responde algo que no es una lista, evitamos que la pantalla se rompa
       setCanchas(Array.isArray(data) ? data : []);
     } catch (err) {
       setError('No se pudo conectar con el servidor.');
@@ -76,7 +78,14 @@ export default function Canchas() {
     cargarCanchas();
   }, []);
 
-  // ---------- guardar / actualizar ----------
+  useEffect(() => {
+    const intervalo = setInterval(() => {
+      setTick((prev) => prev + 1);
+    }, 60000);
+
+    return () => clearInterval(intervalo);
+  }, []);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -85,11 +94,11 @@ export default function Canchas() {
     const url = editandoId ? `${API_URL}/${editandoId}` : API_URL;
 
     try {
-      // FormData permite enviar texto + archivo. No se pone Content-Type: el navegador lo hace solo.
       const formData = new FormData();
       formData.append('nombre', nombre);
       formData.append('deporte', deporte);
-      formData.append('disponibilidad', Number(disponibilidad));
+      formData.append('hora_inicio', horaInicio);
+      formData.append('hora_fin', horaFin);
       if (imagen) formData.append('imagen', imagen);
 
       const res = await fetch(url, {
@@ -115,7 +124,8 @@ export default function Canchas() {
     setEditandoId(null);
     setNombre('');
     setDeporte('');
-    setDisponibilidad('');
+    setHoraInicio('08:00');
+    setHoraFin('20:00');
     setImagen(null);
     setPreview('');
     setError('');
@@ -147,15 +157,23 @@ export default function Canchas() {
   const iniciarEdicion = (cancha) => {
     setEditandoId(cancha.id);
     setNombre(cancha.nombre);
-    setDeporte(cancha.deporte);
-    setDisponibilidad(cancha.disponibilidad);
+    setDeporte(cancha.deporte || cancha.tipo || '');
+    setHoraInicio(
+      formatearHora(cancha.hora_inicio) !== '--:--'
+        ? formatearHora(cancha.hora_inicio)
+        : '08:00'
+    );
+    setHoraFin(
+      formatearHora(cancha.hora_fin) !== '--:--'
+        ? formatearHora(cancha.hora_fin)
+        : '20:00'
+    );
     setImagen(null);
     setPreview(urlImagen(cancha.imagen_url) || '');
     setError('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // ---------- eliminar ----------
   const eliminarCancha = async (id) => {
     if (!window.confirm('¿Estás seguro de eliminar esta cancha?')) return;
 
@@ -169,20 +187,16 @@ export default function Canchas() {
     }
   };
 
-  // ---------- cálculos ----------
-  const totalNoDisponibles = canchas.filter(
-    (cancha) => Number(cancha.disponibilidad) <= 0
-  ).length;
-
-  const totalDisponibles = canchas.length - totalNoDisponibles;
+  const totalDisponibles = canchas.filter((cancha) => estaEnHorario(cancha)).length;
+  const totalNoDisponibles = canchas.length - totalDisponibles;
 
   const canchasFiltradas = canchas.filter((cancha) => {
     const texto = buscador.toLowerCase().trim();
     const coincide =
       String(cancha.nombre || '').toLowerCase().includes(texto) ||
-      String(cancha.deporte || '').toLowerCase().includes(texto);
+      String(cancha.deporte || cancha.tipo || '').toLowerCase().includes(texto);
 
-    const disponible = Number(cancha.disponibilidad) > 0;
+    const disponible = estaEnHorario(cancha);
     const pasaFiltro =
       filtro === 'todos' ||
       (filtro === 'disponibles' && disponible) ||
@@ -214,7 +228,7 @@ export default function Canchas() {
               </h1>
 
               <p className="text-green-100 mt-2 text-sm md:text-base">
-                Administra tus espacios deportivos y mantén todo bajo control.
+                Administra tus espacios deportivos y su hora de apertura y cierre.
               </p>
             </div>
 
@@ -285,12 +299,12 @@ export default function Canchas() {
               )}
             </h2>
             <p className="text-sm text-purple-700 mt-1">
-              Completa los datos del espacio deportivo.
+              Completa los datos y define a qué hora abre y a qué hora cierra la cancha.
             </p>
           </div>
 
           <form
-            className="p-6 grid grid-cols-1 md:grid-cols-3 gap-4"
+            className="p-6 grid grid-cols-1 md:grid-cols-4 gap-4"
             onSubmit={handleSubmit}
           >
             <div>
@@ -323,21 +337,32 @@ export default function Canchas() {
 
             <div>
               <label className="block text-sm font-semibold text-slate-700 mb-2">
-                Disponibilidad
+                Hora de apertura
               </label>
               <input
-                type="number"
-                min="0"
-                placeholder="Cantidad"
-                value={disponibilidad}
-                onChange={(e) => setDisponibilidad(e.target.value)}
+                type="time"
+                value={horaInicio}
+                onChange={(e) => setHoraInicio(e.target.value)}
+                required
+                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-purple-300 focus:border-purple-400 transition"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 mb-2">
+                Hora de cierre
+              </label>
+              <input
+                type="time"
+                value={horaFin}
+                onChange={(e) => setHoraFin(e.target.value)}
                 required
                 className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-purple-300 focus:border-purple-400 transition"
               />
             </div>
 
             {/* Imagen de la cancha */}
-            <div className="md:col-span-3">
+            <div className="md:col-span-4">
               <label className="flex items-center gap-4 p-4 border-2 border-dashed border-slate-300 hover:border-purple-400 hover:bg-purple-50/40 rounded-xl cursor-pointer transition">
                 {preview ? (
                   <img
@@ -380,7 +405,7 @@ export default function Canchas() {
               </label>
             </div>
 
-            <div className="flex gap-2 md:col-span-3 md:justify-end">
+            <div className="flex gap-2 md:col-span-4 md:justify-end">
               <button
                 type="submit"
                 className="flex-1 md:flex-none md:px-10 bg-purple-600 hover:bg-purple-700 text-white font-bold py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition cursor-pointer"
@@ -470,7 +495,11 @@ export default function Canchas() {
                     }`}
                   >
                     {f.texto}
-                    <span className={filtro === f.id ? 'ml-1.5 text-green-200' : 'ml-1.5 text-slate-400'}>
+                    <span
+                      className={
+                        filtro === f.id ? 'ml-1.5 text-green-200' : 'ml-1.5 text-slate-400'
+                      }
+                    >
                       {f.cantidad}
                     </span>
                   </button>
@@ -486,14 +515,16 @@ export default function Canchas() {
           ) : (
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {canchasFiltradas.map((cancha, i) => {
-                const disponible = Number(cancha.disponibilidad) > 0;
+                const disponible = estaEnHorario(cancha);
+                const apertura = formatearHora(cancha.hora_inicio);
+                const cierre = formatearHora(cancha.hora_fin);
+                const horarioTexto = `${apertura} - ${cierre}`;
 
                 return (
                   <article
                     key={cancha.id}
                     className="group bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-xl transition duration-300"
                   >
-                    {/* Imagen */}
                     <div className="relative h-48 overflow-hidden">
                       {cancha.imagen_url ? (
                         <img
@@ -503,13 +534,14 @@ export default function Canchas() {
                         />
                       ) : (
                         <div
-                          className={`w-full h-full bg-gradient-to-br ${portadas[i % portadas.length]} flex items-center justify-center`}
+                          className={`w-full h-full bg-gradient-to-br ${
+                            portadas[i % portadas.length]
+                          } flex items-center justify-center`}
                         >
                           <Trophy className="w-14 h-14 text-white/70 group-hover:scale-110 transition duration-300" />
                         </div>
                       )}
 
-                      {/* Etiquetas arriba a la izquierda */}
                       <div className="absolute top-3 left-3 flex gap-1.5">
                         <span className="bg-white/95 text-slate-700 text-xs font-semibold px-2.5 py-1 rounded-lg">
                           #{cancha.id}
@@ -523,29 +555,31 @@ export default function Canchas() {
                         </span>
                       </div>
 
-                      {/* Cantidad arriba a la derecha */}
-                      <span className="absolute top-3 right-3 bg-white/95 text-slate-800 text-sm font-bold px-3 py-1 rounded-full flex items-center gap-1">
-                        <Layers className="w-4 h-4 text-purple-500" />
-                        {Number(cancha.disponibilidad) || 0}
+                      <span className="absolute top-3 right-3 bg-white/95 text-slate-800 text-xs font-bold px-3 py-1 rounded-full flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5 text-purple-600" />
+                        {horarioTexto}
                       </span>
                     </div>
 
-                    {/* Contenido */}
                     <div className="p-5">
-                      <h3 className="text-xl font-semibold text-slate-900 truncate" title={cancha.nombre}>
+                      <h3
+                        className="text-xl font-semibold text-slate-900 truncate"
+                        title={cancha.nombre}
+                      >
                         {cancha.nombre}
                       </h3>
 
-                      <p className="text-slate-500 mt-2 flex items-center gap-2">
-                        <MapPin className="w-4 h-4 text-emerald-500 shrink-0" />
-                        <span className="truncate">Espacio deportivo</span>
+                      <p className="text-slate-500 mt-2 flex items-center gap-2 text-sm">
+                        <Clock className="w-4 h-4 text-emerald-500 shrink-0" />
+                        <span className="truncate">
+                          Abre {apertura} · Cierra {cierre}
+                        </span>
                       </p>
 
-                      {/* Chips */}
                       <div className="flex flex-wrap gap-2 mt-4">
                         <span className="inline-flex items-center gap-1.5 bg-purple-100 text-purple-800 text-xs font-semibold px-2.5 py-1 rounded-full">
                           <Trophy className="w-3.5 h-3.5" />
-                          {cancha.deporte}
+                          {cancha.deporte || cancha.tipo}
                         </span>
                         <span className="inline-flex items-center gap-1.5 bg-slate-100 text-slate-600 text-xs px-2.5 py-1 rounded-full">
                           <Hash className="w-3.5 h-3.5" />
@@ -553,7 +587,6 @@ export default function Canchas() {
                         </span>
                       </div>
 
-                      {/* Acciones */}
                       <div className="flex justify-end gap-1 mt-4 pt-3 border-t border-slate-100">
                         <button
                           type="button"
@@ -579,7 +612,6 @@ export default function Canchas() {
             </div>
           )}
 
-          {/* Estado vacío */}
           {!cargando && canchasFiltradas.length === 0 && (
             <div className="bg-white border border-dashed border-green-300 rounded-2xl text-center py-14">
               <div className="p-4 bg-green-50 rounded-full w-fit mx-auto mb-3">
