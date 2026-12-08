@@ -74,7 +74,7 @@ export default function Canchas() {
     }
   };
 
-  useEffect(() => {
+    useEffect(() => {
     cargarCanchas();
   }, []);
 
@@ -86,6 +86,7 @@ export default function Canchas() {
     return () => clearInterval(intervalo);
   }, []);
 
+  ///guardar y editar
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -221,6 +222,7 @@ export default function Canchas() {
               <div className="flex items-center gap-2 text-green-200 text-sm font-semibold mb-3">
                 <Activity className="w-4 h-4" />
                 PLATAFORMA DEPORTIVA
+                
               </div>
 
               <h1 className="text-3xl md:text-4xl font-black tracking-tight">
